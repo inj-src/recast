@@ -416,6 +416,9 @@ FPp.needsParens = function (assumeExpressionContext) {
       case "AwaitExpression":
       case "YieldExpression":
       case "ArrowFunctionExpression":
+      case "TSAsExpression":
+      case "TSSatisfiesExpression":
+      case "TSTypeAssertion":
         return true;
     }
   }
@@ -508,6 +511,56 @@ FPp.needsParens = function (assumeExpressionContext) {
       case "TSAsExpression":
       case "TSSatisfiesExpression":
         return true;
+    }
+  }
+
+  if (
+    node.type === "TSAsExpression" ||
+    node.type === "TSSatisfiesExpression" ||
+    node.type === "TSTypeAssertion"
+  ) {
+    if (
+      (name === "object" && n.MemberExpression.check(parent)) ||
+      (name === "callee" && n.CallExpression.check(parent)) ||
+      (name === "left" && parent.type === "AssignmentExpression") ||
+      parent.type === "UpdateExpression" ||
+      parent.type === "TSInstantiationExpression"
+    ) {
+      return true;
+    }
+
+    if (node.type === "TSTypeAssertion") {
+      // TypeScript rejects `<T>x ** y`.
+      if (name === "left" && parent.operator === "**") {
+        return true;
+      }
+    } else if (
+      parent.type === "UnaryExpression" ||
+      parent.type === "AwaitExpression"
+    ) {
+      return true;
+    } else if (n.BinaryExpression.check(parent)) {
+      // `y + x as T` parses as `(y + x) as T`, and in `x as T | y` the type
+      // absorbs `| y`.
+      if (PRECEDENCE[parent.operator] >= PRECEDENCE["<"]) {
+        return true;
+      }
+      // The `|` can also follow an enclosing expression that ends with the
+      // assertion, as in `y == (x as T) | z`.
+      let child = node;
+      let ancestor = parent;
+      for (
+        let level = 1;
+        n.BinaryExpression.check(ancestor) &&
+        !(PRECEDENCE[child.operator] < PRECEDENCE[ancestor.operator]);
+        ++level
+      ) {
+        if (ancestor.left === child) {
+          return ["|", "&"].indexOf(ancestor.operator) >= 0;
+        }
+        child = ancestor;
+        ancestor = this.getParentNode(level);
+      }
     }
   }
 
